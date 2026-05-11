@@ -1,0 +1,256 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id                  String    @id @default(uuid())
+  name                String
+  slug                String    @unique
+  plan                String    @default("free")
+  stripeCustomerId    String?   @map("stripe_customer_id")
+  stripeSubscriptionId String?  @map("stripe_subscription_id")
+  metadata            Json      @default("{}")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  users               User[]
+  lineages            Lineage[]
+  teamMembers         TeamMember[]
+  webhookEndpoints    WebhookEndpoint[]
+
+  @@map("organizations")
+}
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  name            String?
+  passwordHash    String?   @map("password_hash")
+  avatarUrl       String?   @map("avatar_url")
+  googleId        String?   @unique @map("google_id")
+  githubId        String?   @unique @map("github_id")
+  organizationId  String?   @map("organization_id")
+  role            String    @default("member")
+  metadata        Json      @default("{}")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  organization    Organization? @relation(fields: [organizationId], references: [id])
+  apiKeys         ApiKey[]
+  createdPrompts  Prompt[]  @name("createdPrompts")
+  createdHybrids  PromptHybrid[]
+  createdFossils  FossilRecord[]
+  teamMembers     TeamMember[]
+  invitedMembers  TeamMember[] @relation("InvitedBy")
+  lineagePermissions LineagePermission[]
+
+  @@map("users")
+}
+
+model ApiKey {
+  id             String    @id @default(uuid())
+  name           String
+  keyHash        String    @map("key_hash")
+  prefix         String
+  userId         String    @map("user_id")
+  organizationId String    @map("organization_id")
+  permissions    String[]  @default([])
+  lastUsedAt     DateTime? @map("last_used_at")
+  expiresAt      DateTime? @map("expires_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+model Lineage {
+  id             String    @id @default(uuid())
+  name           String
+  description    String?
+  organizationId String    @map("organization_id")
+  rootPromptId   String?   @map("root_prompt_id")
+  metadata       Json      @default("{}")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prompts        Prompt[]
+  nodes          PhylogeneticNode[]
+  convergentEvents ConvergentEvent[]
+  permissions    LineagePermission[]
+
+  @@map("lineages")
+}
+
+model Prompt {
+  id          String              @id @default(uuid())
+  name        String
+  content     String
+  description String?
+  lineageId   String              @map("lineage_id")
+  parentId    String?             @map("parent_id")
+  version     Int                 @default(1)
+  fingerprint String
+  metadata    Json                @default("{}")
+  createdById String              @map("created_by")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  lineage     Lineage             @relation(fields: [lineageId], references: [id], onDelete: Cascade)
+  parent      Prompt?             @relation("PromptParent", fields: [parentId], references: [id])
+  children    Prompt[]            @relation("PromptParent")
+  createdBy   User                @relation("createdPrompts", fields: [createdById], references: [id])
+  nodes       PhylogeneticNode[]
+  fossilRecords FossilRecord[]
+  hybridAsA   PromptHybrid[]      @relation("HybridParentA")
+  hybridAsB   PromptHybrid[]      @relation("HybridParentB")
+
+  @@map("prompts")
+}
+
+model PhylogeneticNode {
+  id                  String   @id @default(uuid())
+  promptId            String   @map("prompt_id")
+  lineageId           String   @map("lineage_id")
+  parentId            String?  @map("parent_id")
+  depth               Int      @default(0)
+  branchLength        Float    @default(0) @map("branch_length")
+  evolutionaryDistance Float   @default(0) @map("evolutionary_distance")
+  fingerprint         String
+  fitnessScore        Json     @default("{}") @map("fitness_score")
+  nodeMetadata        Json     @default("{}") @map("node_metadata")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  prompt              Prompt   @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  lineage             Lineage  @relation(fields: [lineageId], references: [id], onDelete: Cascade)
+  parent              PhylogeneticNode? @relation("NodeParent", fields: [parentId], references: [id])
+  children            PhylogeneticNode[] @relation("NodeParent")
+
+  @@map("phylogenetic_nodes")
+}
+
+model FossilRecord {
+  id                String   @id @default(uuid())
+  promptId          String   @map("prompt_id")
+  version           Int
+  content           String
+  fingerprint       String
+  changeDescription String?  @map("change_description")
+  restoredFromId    String?  @map("restored_from")
+  createdById       String   @map("created_by")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  prompt            Prompt   @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  restoredFrom      FossilRecord? @relation("RestoredFrom", fields: [restoredFromId], references: [id])
+  createdBy         User     @relation(fields: [createdById], references: [id])
+
+  @@map("fossil_records")
+}
+
+model PromptHybrid {
+  id                 String   @id @default(uuid())
+  parentAId          String   @map("parent_a_id")
+  parentBId          String   @map("parent_b_id")
+  content            String
+  recombinationPoints Int[]   @default([]) @map("recombination_points")
+  mutationRate       Float    @default(0) @map("mutation_rate")
+  predictedFitness   Float?   @map("predicted_fitness")
+  generationMethod   String   @map("generation_method")
+  createdById        String   @map("created_by")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  parentA            Prompt   @relation("HybridParentA", fields: [parentAId], references: [id])
+  parentB            Prompt   @relation("HybridParentB", fields: [parentBId], references: [id])
+  createdBy          User     @relation(fields: [createdById], references: [id])
+
+  @@map("prompt_hybrids")
+}
+
+model ConvergentEvent {
+  id              String    @id @default(uuid())
+  lineageId       String    @map("lineage_id")
+  nodeIds         String[]  @default([]) @map("node_ids")
+  similarityScore Float     @map("similarity_score")
+  clusterId       String    @map("cluster_id")
+  description     String?
+  detectedAt      DateTime  @default(now()) @map("detected_at")
+
+  lineage         Lineage   @relation(fields: [lineageId], references: [id], onDelete: Cascade)
+
+  @@map("convergent_events")
+}
+
+model WebhookEndpoint {
+  id             String    @id @default(uuid())
+  organizationId String    @map("organization_id")
+  url            String
+  secret         String
+  events         String[]  @default([])
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  eventsLog      WebhookEvent[]
+
+  @@map("webhook_endpoints")
+}
+
+model WebhookEvent {
+  id          String   @id @default(uuid())
+  endpointId  String   @map("endpoint_id")
+  eventType   String   @map("event_type")
+  payload     Json     @default("{}")
+  delivered   Boolean  @default(false)
+  attempts    Int      @default(0)
+  nextAttempt DateTime? @map("next_attempt")
+  lastError   String?  @map("last_error")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  endpoint    WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@map("webhook_events")
+}
+
+model TeamMember {
+  id              String    @id @default(uuid())
+  organizationId  String    @map("organization_id")
+  userId          String    @map("user_id")
+  role            String    @default("member")
+  invitedById     String?   @map("invited_by")
+  invitedAt       DateTime? @map("invited_at")
+  joinedAt        DateTime? @map("joined_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy       User?        @relation("InvitedBy", fields: [invitedById], references: [id])
+
+  @@unique([organizationId, userId])
+  @@map("team_members")
+}
+
+model LineagePermission {
+  id          String    @id @default(uuid())
+  lineageId   String    @map("lineage_id")
+  userId      String    @map("user_id")
+  permissions String[]  @default(["read"])
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  lineage     Lineage   @relation(fields: [lineageId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([lineageId, userId])
+  @@map("lineage_permissions")
+}

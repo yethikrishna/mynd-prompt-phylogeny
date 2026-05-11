@@ -1,0 +1,37 @@
+{
+  "name": "mynd-prompt-phylogeny",
+  "version": "1.0.0",
+  "description": "MYND Prompt Phylogeny - The world's first prompt and agent evolutionary lineage tracking system",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend",
+    "shared"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "build": "npm run build:backend && npm run build:frontend",
+    "build:backend": "cd backend && npm run build",
+    "build:frontend": "cd frontend && npm run build",
+    "docker:up": "docker-compose up --build",
+    "docker:down": "docker-compose down",
+    "lint": "eslint . --ext .ts,.svelte",
+    "format": "prettier --write ."
+  },
+  "keywords": ["ai", "prompt", "phylogeny", "evolution", "llm"],
+  "author": "MYND AI Conglomerate",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@typescript-eslint/eslint-plugin": "^6.19.0",
+    "@typescript-eslint/parser": "^6.19.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.56.0",
+    "eslint-plugin-svelte": "^2.35.1",
+    "prettier": "^3.2.4",
+    "prettier-plugin-svelte": "^3.1.2",
+    "typescript": "^5.3.3"
+  }
+}
